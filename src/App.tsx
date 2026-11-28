@@ -1,9 +1,10 @@
-import React, { useState, Component, ErrorInfo, ReactNode } from 'react';
+import React, { useState, useEffect, Component, ErrorInfo, ReactNode } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SourdoughProvider, useSourdough } from './context/SourdoughContext';
 import { SignInWall } from './components/auth/SignInWall';
 import { Header } from './components/common/Header';
 import { BottomNav } from './components/common/BottomNav';
+import { ToastBar } from './components/common/ToastBar';
 import { HomeView } from './components/home/HomeView';
 import { TimelineView } from './components/timeline/TimelineView';
 import { RecipeListView } from './components/recipes/RecipeListView';
@@ -64,9 +65,46 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 }
 
 const MainAppContent: React.FC = () => {
-  const { activeSession } = useSourdough();
+  const { activeSession, canUndo, undoLastAction } = useSourdough();
   const [activeTab, setActiveTab] = useState<string>(activeSession ? 'timeline' : 'home');
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState<boolean>(false);
+
+  // Universal Usability: keyboard shortcuts for frequent/desktop users
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isTyping) return;
+
+      // Ctrl/Cmd + Z -> Undo last reversible bake action
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (canUndo && !document.querySelector('[role="dialog"]')) {
+          e.preventDefault();
+          undoLastAction();
+        }
+        return;
+      }
+
+      // Skip single-key shortcuts when modifiers are held or a modal is open
+      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"]')) return;
+
+      if (e.key === '1') {
+        setActiveTab(activeSession ? 'timeline' : 'home');
+      } else if (e.key === '2') {
+        setActiveTab('recipes');
+      } else if (e.key === '3') {
+        setActiveTab('history');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeSession, canUndo, undoLastAction]);
 
   return (
     <div className="h-dvh overflow-hidden bg-[#FAF5EE] text-[#2E1E14] flex flex-col font-sans selection:bg-[#D1C1A8] selection:text-[#2E1E14] w-full max-w-full">
@@ -104,6 +142,9 @@ const MainAppContent: React.FC = () => {
         isOpen={isNotificationModalOpen}
         onClose={() => setIsNotificationModalOpen(false)}
       />
+
+      {/* Informative Feedback & 1-Tap Undo Toast */}
+      <ToastBar />
 
       {/* Mobile-First Bottom Navigation Bar */}
       <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} />

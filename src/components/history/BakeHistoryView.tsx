@@ -16,10 +16,10 @@ export const BakeHistoryView: React.FC = () => {
       <div className="flex items-start justify-between">
         <div>
           <h1 className="font-serif text-2xl sm:text-3xl font-extrabold text-[#2E1E14] tracking-tight leading-tight">
-            Bake Journal & Archive
+            Bake History
           </h1>
           <p className="text-sm sm:text-base text-[#2E1E14]/75 mt-1 leading-normal">
-            Track previous bakes, fermentation timing, and crumb ratings to master your bake
+            Track previous bakes, fermentation timing, and crumb ratings
           </p>
         </div>
 
@@ -144,7 +144,7 @@ export const BakeHistoryView: React.FC = () => {
               Delete Bake Entry?
             </h3>
             <p className="text-xs text-[#2E1E14]/75 mt-1 leading-relaxed">
-              Are you sure you want to remove this <span className="font-semibold text-[#2E1E14]">{entryToDelete?.recipeName}</span> entry from your journal? This action cannot be undone.
+              Remove this <span className="font-semibold text-[#2E1E14]">{entryToDelete?.recipeName}</span> entry from your history? You can undo right after if needed.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2 pt-2">
@@ -183,10 +183,10 @@ export const BakeHistoryView: React.FC = () => {
           </div>
           <div>
             <h3 className="font-serif text-lg font-bold text-[#2E1E14]">
-              Clear Entire Journal?
+              Clear Bake History?
             </h3>
             <p className="text-xs text-[#2E1E14]/75 mt-1 leading-relaxed">
-              Are you sure you want to delete all <span className="font-semibold text-[#2E1E14]">{bakeHistory.length}</span> recorded bakes from your journal? This action cannot be undone.
+              Remove all <span className="font-semibold text-[#2E1E14]">{bakeHistory.length}</span> recorded bakes from your history? You can undo right after if needed.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2 pt-2">

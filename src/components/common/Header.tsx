@@ -20,10 +20,11 @@ export const Header: React.FC<HeaderProps> = ({
   const { user, logout } = useAuth();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
-  // Calculate session completion percentage
+  // Calculate session completion percentage & oven bake target
   let progressPercent = 0;
   let currentStepNum = 0;
   let totalSteps = 0;
+  let bakeTimeLabel = '';
 
   if (activeSession && activeSession.steps.length > 0) {
     totalSteps = activeSession.steps.length;
@@ -31,6 +32,13 @@ export const Header: React.FC<HeaderProps> = ({
     const completedCount = activeSession.steps.filter(s => s.status === 'completed').length;
     progressPercent = Math.round((completedCount / totalSteps) * 100);
     if (activeSession.isCompleted) progressPercent = 100;
+    const bakeStep = activeSession.steps.find(s => s.isBakeStep);
+    if (bakeStep?.startTime) {
+      bakeTimeLabel = new Date(bakeStep.startTime).toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit'
+      });
+    }
   }
 
   return (
@@ -111,11 +119,14 @@ export const Header: React.FC<HeaderProps> = ({
       {activeSession && !activeSession.isCompleted && (
         <div className="mt-2 pt-2 border-t border-[#D1C1A8]/70">
           <div className="flex items-center justify-between text-[11px] font-medium text-[#2E1E14] mb-1 gap-2">
-            <span className="font-semibold text-[#2E1E14]">
+            <span className="font-semibold text-[#2E1E14] truncate">
               {activeSession.recipeName}
+              {bakeTimeLabel && (
+                <span className="font-normal text-[#2E1E14]/65"> · Bake {bakeTimeLabel}</span>
+              )}
             </span>
             <span className="font-mono text-[#986A4C] font-bold shrink-0">
-              {progressPercent}% complete
+              {progressPercent}%
             </span>
           </div>
           <div className="w-full h-1.5 bg-[#D1C1A8] rounded-full overflow-hidden">
@@ -141,6 +152,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setIsProfileOpen(false)}
+                aria-label="Close baker profile"
                 className="w-7 h-7 rounded-full bg-[#E7CEB5]/70 hover:bg-[#E7CEB5] flex items-center justify-center text-[#2E1E14] active-press"
               >
                 <X className="w-4 h-4" />

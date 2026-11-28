@@ -3,6 +3,7 @@ import { Plus, Check, Edit2, Trash2, Droplets, Clock, Flame, ChevronRight, Layer
 import { useSourdough } from '../../context/SourdoughContext';
 import { Recipe } from '../../types/timeline';
 import { RecipeBuilderModal } from './RecipeBuilderModal';
+import { Modal } from '../common/Modal';
 
 interface RecipeListViewProps {
   onSelectAndBake: () => void;
@@ -19,6 +20,7 @@ export const RecipeListView: React.FC<RecipeListViewProps> = ({ onSelectAndBake 
 
   const [isBuilderOpen, setIsBuilderOpen] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
+  const [recipeToDelete, setRecipeToDelete] = useState<Recipe | null>(null);
 
   const handleCreateNew = () => {
     setEditingRecipe(null);
@@ -31,11 +33,9 @@ export const RecipeListView: React.FC<RecipeListViewProps> = ({ onSelectAndBake 
     setIsBuilderOpen(true);
   };
 
-  const handleDeleteRecipe = (id: string, e: React.MouseEvent) => {
+  const handleDeleteRecipe = (recipe: Recipe, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (window.confirm('Delete this custom recipe?')) {
-      deleteRecipe(id);
-    }
+    setRecipeToDelete(recipe);
   };
 
   return (
@@ -99,13 +99,15 @@ export const RecipeListView: React.FC<RecipeListViewProps> = ({ onSelectAndBake 
                         onClick={(e) => handleEditRecipe(recipe, e)}
                         className="p-2 rounded-xl text-[#2E1E14]/70 hover:text-[#2E1E14] hover:bg-[#FAF5EE] transition-colors"
                         title="Edit recipe"
+                        aria-label={`Edit ${recipe.name}`}
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
                       <button
-                        onClick={(e) => handleDeleteRecipe(recipe.id, e)}
+                        onClick={(e) => handleDeleteRecipe(recipe, e)}
                         className="p-2 rounded-xl text-[#986A4C] hover:bg-[#FAF5EE] transition-colors"
                         title="Delete recipe"
+                        aria-label={`Delete ${recipe.name}`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -195,6 +197,48 @@ export const RecipeListView: React.FC<RecipeListViewProps> = ({ onSelectAndBake 
         onClose={() => setIsBuilderOpen(false)}
         editingRecipe={editingRecipe}
       />
+
+      {/* Consistent Delete Recipe Confirmation Modal */}
+      <Modal
+        isOpen={!!recipeToDelete}
+        onClose={() => setRecipeToDelete(null)}
+        maxWidthClass="max-w-sm"
+      >
+        <div className="space-y-4 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#E7CEB5] border border-[#D1C1A8] mx-auto flex items-center justify-center shadow-xs">
+            <Trash2 className="w-6 h-6 text-[#986A4C]" />
+          </div>
+          <div>
+            <h3 className="font-serif text-lg font-bold text-[#2E1E14]">
+              Delete Custom Recipe?
+            </h3>
+            <p className="text-xs text-[#2E1E14]/75 mt-1 leading-relaxed">
+              Remove <span className="font-semibold text-[#2E1E14]">{recipeToDelete?.name}</span> from your recipes? You can undo right after if needed.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setRecipeToDelete(null)}
+              className="w-full py-2.5 px-3 rounded-xl bg-[#FAF5EE] hover:bg-[#D1C1A8]/40 border border-[#D1C1A8] text-[#2E1E14] font-semibold text-xs transition-colors active-press"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (recipeToDelete) {
+                  deleteRecipe(recipeToDelete.id);
+                  setRecipeToDelete(null);
+                }
+              }}
+              className="w-full py-2.5 px-3 rounded-xl bg-[#2E1E14] hover:bg-[#986A4C] text-[#FAF5EE] font-bold text-xs shadow-xs transition-colors active-press"
+            >
+              Delete
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

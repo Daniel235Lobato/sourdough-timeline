@@ -164,17 +164,32 @@ export const RecipeBuilderModal: React.FC<RecipeBuilderModalProps> = ({
     });
   };
 
+  const validationError = (() => {
+    if (!name.trim()) return 'Enter a recipe name to continue.';
+    if (!Number.isFinite(flourGrams) || flourGrams < 50) return 'Flour must be at least 50g.';
+    if (!Number.isFinite(waterGrams) || waterGrams <= 0) return 'Water must be greater than 0g.';
+    if (!Number.isFinite(starterGrams) || starterGrams < 0) return 'Starter cannot be negative.';
+    if (!Number.isFinite(saltGrams) || saltGrams < 0) return 'Salt cannot be negative.';
+    if (steps.length === 0) return 'Add at least one timeline step.';
+    if (steps.some(s => !s.name.trim())) return 'Every timeline step needs a name.';
+    if (steps.some(s => !Number.isFinite(s.durationMinutes) || s.durationMinutes < 0)) {
+      return 'Step durations cannot be negative.';
+    }
+    return null;
+  })();
+
   const handleSaveRecipe = () => {
+    if (validationError) return;
     const newRecipe: Recipe = {
       id: editingRecipe?.id || `custom-rec-${Date.now()}`,
-      name,
+      name: name.trim(),
       description,
       loavesCount,
       flourGrams,
       waterGrams,
       starterGrams,
       saltGrams,
-      hydration,
+      hydration: Number.isFinite(hydration) ? hydration : 0,
       starterRatio: '1:3:3',
       starterFeedHours: 6,
       defaultRetardHours,
@@ -209,7 +224,9 @@ export const RecipeBuilderModal: React.FC<RecipeBuilderModalProps> = ({
           </div>
         </div>
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close recipe builder"
           className="p-2 rounded-full text-[#2E1E14]/70 hover:text-[#2E1E14] hover:bg-[#E7CEB5] transition-colors"
         >
           <X className="w-5 h-5" />
@@ -345,8 +362,11 @@ export const RecipeBuilderModal: React.FC<RecipeBuilderModalProps> = ({
 
                 <button
                   type="button"
+                  disabled={steps.length <= 2}
                   onClick={() => handleRemoveStep(idx)}
-                  className="p-1.5 text-[#2E1E14]/60 hover:text-[#986A4C] rounded-lg hover:bg-[#FAF5EE] transition-colors"
+                  aria-label={`Remove ${step.name || 'step'}`}
+                  title={steps.length <= 2 ? 'At least 2 steps are required' : 'Remove step'}
+                  className="p-1.5 text-[#2E1E14]/60 hover:text-[#986A4C] disabled:opacity-30 disabled:cursor-not-allowed rounded-lg hover:bg-[#FAF5EE] transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -356,14 +376,23 @@ export const RecipeBuilderModal: React.FC<RecipeBuilderModalProps> = ({
         </div>
       </div>
 
-      {/* Save Button (52px Touch Target) */}
-      <div className="mt-5">
+      {/* Inline Validation Hint (Rule 5: Prevent Errors) */}
+      {validationError && (
+        <p className="mt-3 text-xs font-semibold text-[#986A4C] bg-[#E7CEB5]/70 border border-[#D1C1A8] rounded-xl px-3 py-2 text-center">
+          {validationError}
+        </p>
+      )}
+
+      {/* Save Button */}
+      <div className="mt-4">
         <button
+          type="button"
           onClick={handleSaveRecipe}
-          className="w-full py-4 px-4 bg-[#2E1E14] hover:bg-[#986A4C] text-[#FAF5EE] rounded-2xl font-bold shadow-md flex items-center justify-center space-x-2 transition-all active-press"
+          disabled={Boolean(validationError)}
+          className="w-full py-3.5 px-4 bg-[#2E1E14] hover:bg-[#986A4C] disabled:opacity-45 disabled:cursor-not-allowed text-[#FAF5EE] rounded-2xl font-bold text-sm shadow-md flex items-center justify-center space-x-2 transition-all active-press"
         >
           <Save className="w-4 h-4" />
-          <span className="tracking-wide">SAVE RECIPE & SCHEDULE</span>
+          <span>Save Recipe</span>
         </button>
       </div>
     </Modal>

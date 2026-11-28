@@ -10,6 +10,20 @@ import {
 import { useAudioChime } from '../hooks/useAudioChime';
 import { useNotifications } from '../hooks/useNotifications';
 
+export interface ToastNotification {
+  id: number;
+  message: string;
+  canUndo?: boolean;
+}
+
+interface UndoSnapshot {
+  label: string;
+  activeSession: BakeSession | null;
+  bakeHistory: BakeHistoryEntry[];
+  recipes: Recipe[];
+  selectedRecipe: Recipe;
+}
+
 interface SourdoughContextType {
   recipes: Recipe[];
   selectedRecipe: Recipe;
@@ -20,6 +34,15 @@ interface SourdoughContextType {
   setSoundEnabled: (val: boolean) => void;
   notificationsEnabled: boolean;
   setNotificationsEnabled: (val: boolean) => void;
+
+  // Informative Feedback & Easy Reversal (Undo)
+  toast: ToastNotification | null;
+  showToast: (message: string, canUndo?: boolean) => void;
+  dismissToast: () => void;
+  canUndo: boolean;
+  lastUndoLabel: string | null;
+  undoLastAction: () => void;
+  goToPreviousStep: () => void;
   
   // Push Notifications (PWA / Web Push)
   isPushSubscribed: boolean;
@@ -172,9 +195,123 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
     ];
   });
 
-  // Settings
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(true);
+  // Persistent Settings (Sound & Notifications)
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (typeof parsed.soundEnabled === 'boolean') return parsed.soundEnabled;
+      }
+    } catch {
+      // Fallback
+    }
+    return true;
+  });
+
+  const [notificationsEnabled, setNotificationsEnabledState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (typeof parsed.notificationsEnabled === 'boolean') return parsed.notificationsEnabled;
+      }
+    } catch {
+      // Fallback
+    }
+    return true;
+  });
+
+  const setSoundEnabled = useCallback((val: boolean) => {
+    setSoundEnabledState(val);
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS) || '{}');
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify({ ...saved, soundEnabled: val }));
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const setNotificationsEnabled = useCallback((val: boolean) => {
+    setNotificationsEnabledState(val);
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS) || '{}');
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify({ ...saved, notificationsEnabled: val }));
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  // Toast Feedback & Undo History Stack
+  const [toast, setToast] = useState<ToastNotification | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
+  const showToast = useCallback((message: string, canUndoAction: boolean = false) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    const id = Date.now();
+    setToast({ id, message, canUndo: canUndoAction });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(prev => (prev?.id === id ? null : prev));
+      toastTimerRef.current = null;
+    }, canUndoAction ? 5500 : 3200);
+  }, []);
+
+  const cloneSession = useCallback((session: BakeSession | null): BakeSession | null => {
+    if (!session) return null;
+    return {
+      ...session,
+      targetStartTime: new Date(session.targetStartTime),
+      targetBakeByTime: session.targetBakeByTime ? new Date(session.targetBakeByTime) : undefined,
+      startedAt: new Date(session.startedAt),
+      completedAt: session.completedAt ? new Date(session.completedAt) : undefined,
+      steps: session.steps.map(s => ({
+        ...s,
+        startTime: new Date(s.startTime),
+        endTime: new Date(s.endTime),
+        actualStartTime: s.actualStartTime ? new Date(s.actualStartTime) : undefined,
+        actualEndTime: s.actualEndTime ? new Date(s.actualEndTime) : undefined
+      }))
+    };
+  }, []);
+
+  const pushUndoSnapshot = useCallback((label: string) => {
+    const snapshot: UndoSnapshot = {
+      label,
+      activeSession: cloneSession(activeSession),
+      bakeHistory: [...bakeHistory],
+      recipes: [...recipes],
+      selectedRecipe
+    };
+    setUndoStack(prev => [...prev.slice(-9), snapshot]);
+  }, [activeSession, bakeHistory, recipes, selectedRecipe, cloneSession]);
+
+  const undoLastAction = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setUndoStack(prev => prev.slice(0, -1));
+    setActiveSession(last.activeSession);
+    setBakeHistory(last.bakeHistory);
+    setRecipes(last.recipes);
+    setSelectedRecipeState(last.selectedRecipe);
+    try {
+      const customOnly = last.recipes.filter(r => r.isCustom);
+      localStorage.setItem(STORAGE_KEYS.CUSTOM_RECIPES, JSON.stringify(customOnly));
+    } catch {
+      // Ignore storage error
+    }
+    showToast(`Undid: ${last.label}`, false);
+  }, [undoStack, showToast]);
 
   // Track notified steps so we only notify once when a timer finishes
   const [notifiedStepEndIds, setNotifiedStepEndIds] = useState<Set<string>>(new Set());
@@ -387,11 +524,12 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
     };
 
     setActiveSession(newSession);
+    showToast(`Started ${fullRecipe.name} timeline`, false);
 
     if (soundEnabled) {
       playStepChime();
     }
-  }, [selectedRecipe, soundEnabled, playStepChime]);
+  }, [selectedRecipe, soundEnabled, playStepChime, showToast]);
 
   /**
    * Start current step timer right now and align schedule
@@ -401,6 +539,8 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
     const now = new Date();
     const currIdx = activeSession.currentStepIndex;
     const currentStep = activeSession.steps[currIdx];
+
+    pushUndoSnapshot(`Start ${currentStep.shortName || currentStep.name}`);
 
     const updatedSteps = [...activeSession.steps];
     const duration = currentStep.durationMinutes;
@@ -432,11 +572,12 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
       steps: updatedSteps,
       targetBakeByTime: updatedSteps[updatedSteps.length - 1]?.endTime
     });
+    showToast(`Timer started for ${currentStep.shortName || currentStep.name}`, true);
 
     if (soundEnabled) {
       playStepChime();
     }
-  }, [activeSession, soundEnabled, playStepChime]);
+  }, [activeSession, soundEnabled, playStepChime, pushUndoSnapshot, showToast]);
 
   /**
    * Mark current step complete and advance to next
@@ -445,7 +586,10 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
     if (!activeSession) return;
     const now = new Date();
     const currIdx = activeSession.currentStepIndex;
+    const currentStep = activeSession.steps[currIdx];
     const nextIdx = currIdx + 1;
+
+    pushUndoSnapshot(`Complete ${currentStep.shortName || currentStep.name}`);
 
     // Reschedule subsequent steps starting from now
     const updatedSteps = rescheduleFromCurrentStep(activeSession.steps, currIdx, now);
@@ -459,6 +603,13 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
       completedAt: isNowCompleted ? now : undefined
     });
 
+    showToast(
+      isNowCompleted
+        ? 'Bake complete! Time to enjoy your loaf'
+        : `Completed ${currentStep.shortName || currentStep.name}`,
+      true
+    );
+
     if (soundEnabled) {
       if (isNowCompleted) {
         playSuccessCelebration();
@@ -466,21 +617,63 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
         playStepChime();
       }
     }
-  }, [activeSession, soundEnabled, playStepChime, playSuccessCelebration]);
+  }, [activeSession, soundEnabled, playStepChime, playSuccessCelebration, pushUndoSnapshot, showToast]);
+
+  /**
+   * Step back one milestone cleanly (Easy Reversal)
+   */
+  const goToPreviousStep = useCallback(() => {
+    if (!activeSession || activeSession.currentStepIndex <= 0) return;
+    const prevIdx = activeSession.currentStepIndex - 1;
+    const prevStep = activeSession.steps[prevIdx];
+    pushUndoSnapshot(`Return to ${prevStep.shortName || prevStep.name}`);
+
+    const updatedSteps = activeSession.steps.map((step, idx) => {
+      if (idx < prevIdx) {
+        return { ...step, status: 'completed' as const };
+      } else if (idx === prevIdx) {
+        return {
+          ...step,
+          status: 'current' as const,
+          actualStartTime: undefined,
+          actualEndTime: undefined
+        };
+      } else {
+        return {
+          ...step,
+          status: 'upcoming' as const,
+          actualStartTime: undefined,
+          actualEndTime: undefined
+        };
+      }
+    });
+
+    setActiveSession({
+      ...activeSession,
+      currentStepIndex: prevIdx,
+      steps: updatedSteps,
+      isCompleted: false,
+      completedAt: undefined
+    });
+    showToast(`Returned to ${prevStep.shortName || prevStep.name}`, true);
+  }, [activeSession, pushUndoSnapshot, showToast]);
 
   /**
    * Jump to specific step index
    */
   const advanceToStepIndex = useCallback((index: number) => {
     if (!activeSession || index < 0 || index >= activeSession.steps.length) return;
+    const targetStep = activeSession.steps[index];
+    pushUndoSnapshot(`Move to ${targetStep.shortName || targetStep.name}`);
+
     const now = new Date();
     const updatedSteps = activeSession.steps.map((step, idx) => {
       if (idx < index) {
         return { ...step, status: 'completed' as const, actualEndTime: now };
       } else if (idx === index) {
-        return { ...step, status: 'current' as const, startTime: now };
+        return { ...step, status: 'current' as const, startTime: now, actualStartTime: undefined };
       } else {
-        return { ...step, status: 'upcoming' as const };
+        return { ...step, status: 'upcoming' as const, actualStartTime: undefined };
       }
     });
 
@@ -493,7 +686,8 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
       steps: rescheduled,
       isCompleted: index === rescheduled.length - 1 && rescheduled[index].isFinalMilestone === true
     });
-  }, [activeSession]);
+    showToast(`Moved to ${targetStep.shortName || targetStep.name}`, true);
+  }, [activeSession, pushUndoSnapshot, showToast]);
 
   /**
    * Biological Override: "Bulk is Ready Now" or "Starter Peaked"
@@ -502,6 +696,9 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
     if (!activeSession) return;
     const stepIdx = activeSession.steps.findIndex(s => s.id === stepId);
     if (stepIdx !== -1) {
+      const targetStep = activeSession.steps[stepIdx];
+      pushUndoSnapshot(`Mark ${targetStep.shortName || targetStep.name} ready early`);
+
       // Complete this step right now and push forward
       const now = new Date();
       const updatedSteps = rescheduleFromCurrentStep(activeSession.steps, stepIdx, now);
@@ -512,10 +709,11 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
         currentStepIndex: nextIdx,
         steps: updatedSteps
       });
+      showToast(`Advanced early from ${targetStep.shortName || targetStep.name}`, true);
 
       if (soundEnabled) playStepChime();
     }
-  }, [activeSession, soundEnabled, playStepChime]);
+  }, [activeSession, soundEnabled, playStepChime, pushUndoSnapshot, showToast]);
 
   /**
    * "I'm Running Behind" intelligent handler
@@ -525,11 +723,14 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
     customMinutes: number = 45
   ) => {
     if (!activeSession) return;
+    pushUndoSnapshot('Adjust schedule');
+
     const currentIdx = activeSession.currentStepIndex;
     const currentStep = activeSession.steps[currentIdx];
     const now = new Date();
 
     const updatedSteps = [...activeSession.steps];
+    let updatedColdRetardHours = activeSession.coldRetardHours;
 
     if (type === 'starter_late') {
       // Extend starter or current step duration by customMinutes
@@ -555,15 +756,16 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
         endTime: new Date(now.getTime() + currentStep.durationMinutes * 60000)
       };
     } else if (type === 'bake_later') {
-      // Extend cold retard by e.g. 4 hours
+      // Extend cold retard by customMinutes
       const retardIdx = updatedSteps.findIndex(s => s.isColdRetard);
       if (retardIdx !== -1) {
-        const addedHours = Math.min(24, Math.round(customMinutes / 60) || 4);
-        const newRetardDuration = Math.min(2880, updatedSteps[retardIdx].durationMinutes + addedHours * 60);
+        const addedMinutes = Math.max(30, customMinutes || 240);
+        const newRetardDuration = Math.min(2880, updatedSteps[retardIdx].durationMinutes + addedMinutes);
         updatedSteps[retardIdx] = {
           ...updatedSteps[retardIdx],
           durationMinutes: newRetardDuration
         };
+        updatedColdRetardHours = Math.round(newRetardDuration / 60);
       }
     } else if (type === 'bake_sooner') {
       // Shorten cold retard down to minimum 12 hours (720 min)
@@ -574,6 +776,7 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
           ...updatedSteps[retardIdx],
           durationMinutes: newRetardDuration
         };
+        updatedColdRetardHours = Math.round(newRetardDuration / 60);
       }
     }
 
@@ -593,20 +796,25 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
 
     setActiveSession({
       ...activeSession,
+      coldRetardHours: updatedColdRetardHours,
       steps: updatedSteps,
       targetBakeByTime: updatedSteps[updatedSteps.length - 1]?.endTime
     });
+    showToast('Schedule adjusted', true);
 
     if (soundEnabled) playStepChime();
-  }, [activeSession, soundEnabled, playStepChime]);
+  }, [activeSession, soundEnabled, playStepChime, pushUndoSnapshot, showToast]);
 
   /**
    * Start schedule from chosen step mid-bake
    */
   const startFromStep = useCallback((stepIndex: number, effectiveTime: Date = new Date()) => {
+    const safeIdx = Math.max(0, Math.min(stepIndex, selectedRecipe.steps.length - 1));
+    const stepName = selectedRecipe.steps[safeIdx]?.shortName || selectedRecipe.steps[safeIdx]?.name || 'selected step';
+
     if (!activeSession) {
       // Create session on selected recipe
-      const newSteps = startFromChosenStep(selectedRecipe, stepIndex, effectiveTime, 14);
+      const newSteps = startFromChosenStep(selectedRecipe, safeIdx, effectiveTime, 14);
       setActiveSession({
         id: `bake-${Date.now()}`,
         recipeId: selectedRecipe.id,
@@ -616,7 +824,7 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
         targetBakeByTime: newSteps[newSteps.length - 1]?.endTime,
         coldRetardHours: 14,
         steps: newSteps,
-        currentStepIndex: stepIndex,
+        currentStepIndex: safeIdx,
         startedAt: effectiveTime,
         isCompleted: false,
         flourGrams: selectedRecipe.flourGrams,
@@ -626,17 +834,20 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
         hydration: selectedRecipe.hydration,
         loavesCount: selectedRecipe.loavesCount
       });
+      showToast(`Started from ${stepName}`, false);
       return;
     }
 
-    const updated = startFromChosenStep(selectedRecipe, stepIndex, effectiveTime, activeSession.coldRetardHours);
+    pushUndoSnapshot(`Jump to ${stepName}`);
+    const updated = startFromChosenStep(selectedRecipe, safeIdx, effectiveTime, activeSession.coldRetardHours);
     setActiveSession({
       ...activeSession,
       steps: updated,
-      currentStepIndex: stepIndex,
+      currentStepIndex: safeIdx,
       targetBakeByTime: updated[updated.length - 1]?.endTime
     });
-  }, [activeSession, selectedRecipe]);
+    showToast(`Jumped to ${stepName}`, true);
+  }, [activeSession, selectedRecipe, pushUndoSnapshot, showToast]);
 
   /**
    * Update Cold Retard Duration Slider (12h - 48h)
@@ -647,6 +858,7 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
     const retardIdx = activeSession.steps.findIndex(s => s.isColdRetard);
 
     if (retardIdx !== -1) {
+      pushUndoSnapshot(`Change cold retard to ${clampedHours}h`);
       const updatedSteps = [...activeSession.steps];
       updatedSteps[retardIdx] = {
         ...updatedSteps[retardIdx],
@@ -673,8 +885,9 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
         steps: updatedSteps,
         targetBakeByTime: updatedSteps[updatedSteps.length - 1]?.endTime
       });
+      showToast(`Cold retard updated to ${clampedHours}h`, true);
     }
-  }, [activeSession]);
+  }, [activeSession, pushUndoSnapshot, showToast]);
 
   /**
    * Save completed bake to history
@@ -709,29 +922,38 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
 
     setBakeHistory(prev => [newHistoryEntry, ...prev]);
     setActiveSession(prev => prev ? { ...prev, isCompleted: true, rating, notes, completedAt: now } : null);
-  }, [activeSession]);
+    showToast('Bake saved to History', false);
+  }, [activeSession, showToast]);
 
   /**
    * Reset session to start over
    */
   const resetSession = useCallback(() => {
+    if (activeSession) {
+      pushUndoSnapshot('Reset bake session');
+    }
     setActiveSession(null);
     cancelRemotePush();
-  }, [cancelRemotePush]);
+    showToast('Bake session ended', Boolean(activeSession));
+  }, [activeSession, cancelRemotePush, pushUndoSnapshot, showToast]);
 
   /**
    * Delete single bake history entry
    */
   const deleteHistoryEntry = useCallback((id: string) => {
+    pushUndoSnapshot('Delete history entry');
     setBakeHistory(prev => prev.filter(entry => entry.id !== id));
-  }, []);
+    showToast('Bake entry removed', true);
+  }, [pushUndoSnapshot, showToast]);
 
   /**
    * Clear all bake history entries
    */
   const clearAllHistory = useCallback(() => {
+    pushUndoSnapshot('Clear bake history');
     setBakeHistory([]);
-  }, []);
+    showToast('Bake history cleared', true);
+  }, [pushUndoSnapshot, showToast]);
 
   /**
    * Recipe Management
@@ -752,9 +974,11 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
       return updated;
     });
     setSelectedRecipeState(full);
-  }, []);
+    showToast(`Saved "${full.name}"`, false);
+  }, [showToast]);
 
   const deleteRecipe = useCallback((id: string) => {
+    pushUndoSnapshot('Delete custom recipe');
     setRecipes(prev => {
       const filtered = prev.filter(r => r.id !== id);
       const customOnly = filtered.filter(r => r.isCustom);
@@ -762,7 +986,8 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
       return filtered;
     });
     setSelectedRecipeState(DEFAULT_RECIPES[0]);
-  }, []);
+    showToast('Custom recipe deleted', true);
+  }, [pushUndoSnapshot, showToast]);
 
   const scaleRecipeLoaves = useCallback((recipeId: string, newLoavesCount: number) => {
     if (newLoavesCount < 1 || newLoavesCount > 8) return;
@@ -794,7 +1019,8 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
       }
       return updated;
     });
-  }, []);
+    showToast(`Scaled to ${newLoavesCount} ${newLoavesCount === 1 ? 'loaf' : 'loaves'}`, false);
+  }, [showToast]);
 
   const updateCustomSeedGrams = useCallback((recipeId: string, customSeedGrams?: number) => {
     setRecipes(prev => {
@@ -827,6 +1053,13 @@ export const SourdoughProvider: React.FC<{ children: ReactNode }> = ({ children 
       setSoundEnabled,
       notificationsEnabled,
       setNotificationsEnabled,
+      toast,
+      showToast,
+      dismissToast,
+      canUndo: undoStack.length > 0,
+      lastUndoLabel: undoStack.length > 0 ? undoStack[undoStack.length - 1].label : null,
+      undoLastAction,
+      goToPreviousStep,
       isPushSubscribed,
       isPushSubscribing,
       serverStatus,

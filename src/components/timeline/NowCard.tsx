@@ -1,20 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   CheckCircle, 
-  Clock, 
-  Sparkles, 
   Play, 
   ChevronDown, 
   ChevronUp, 
-  Info, 
-  Thermometer, 
-  Bell, 
-  BellRing
+  Undo2
 } from 'lucide-react';
 import { ScheduledStep } from '../../types/timeline';
 import { useSourdough } from '../../context/SourdoughContext';
 import { useCountdown } from '../../hooks/useCountdown';
-import { StepInstructionIcon } from '../icons/StepIcons';
 import { FluidStepTimer } from './FluidStepTimer';
 
 interface NowCardProps {
@@ -31,25 +25,10 @@ export const NowCard: React.FC<NowCardProps> = ({
   const { 
     startCurrentStepNow, 
     completeCurrentStep, 
+    goToPreviousStep,
     triggerBiologicalReady, 
-    activeSession,
-    isPushSubscribed,
-    subscribeToPushNotifications
+    activeSession
   } = useSourdough();
-
-  const cardRef = useRef<HTMLDivElement>(null);
-
-  // Auto-scroll to top of viewport when step changes
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-    document.documentElement.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-    document.body.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-
-    const timer = setTimeout(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-    }, 80);
-    return () => clearTimeout(timer);
-  }, [currentStep.id, currentStep.index]);
 
   const isZeroDurationStep = currentStep.durationMinutes === 0;
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -59,6 +38,7 @@ export const NowCard: React.FC<NowCardProps> = ({
 
   useEffect(() => {
     setHasStartedCurrentStep(Boolean(currentStep.actualStartTime));
+    setIsDetailsOpen(false);
   }, [currentStep.id, currentStep.actualStartTime]);
 
   const countdown = useCountdown(
@@ -68,9 +48,8 @@ export const NowCard: React.FC<NowCardProps> = ({
     currentStep.durationMinutes
   );
 
-  const handleActionClick = () => {
+  const handleActionClick = useCallback(() => {
     if (isZeroDurationStep) {
-      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
       completeCurrentStep();
       return;
     }
@@ -79,19 +58,13 @@ export const NowCard: React.FC<NowCardProps> = ({
       setHasStartedCurrentStep(true);
       startCurrentStepNow();
     } else {
-      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
       completeCurrentStep();
       setHasStartedCurrentStep(false);
     }
-  };
+  }, [isZeroDurationStep, hasStartedCurrentStep, isAlreadyStarted, startCurrentStepNow, completeCurrentStep]);
 
   const handleBiologicalOverride = () => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
     triggerBiologicalReady(currentStep.id);
-  };
-
-  const getPhaseColorClass = () => {
-    return 'border-[#D1C1A8] text-[#2E1E14]';
   };
 
   const isTimerRunning = hasStartedCurrentStep || isAlreadyStarted;
@@ -104,9 +77,36 @@ export const NowCard: React.FC<NowCardProps> = ({
     currentStep.temperatureNote
   );
 
+  // Universal Usability: Space starts/completes step; 'i' toggles guide
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'BUTTON' ||
+          target.isContentEditable);
+      if (isTyping || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"]')) {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleActionClick();
+      } else if (e.key.toLowerCase() === 'i' && hasExtraInfo) {
+        e.preventDefault();
+        setIsDetailsOpen(prev => !prev);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleActionClick, hasExtraInfo]);
+
   return (
     <div 
-      ref={cardRef} 
       className="scroll-mt-4 rounded-3xl bg-[#E7CEB5] border border-[#D1C1A8] text-[#2E1E14] p-4 sm:p-6 shadow-xs transition-all relative w-full max-w-full min-w-0 box-border"
     >
       {/* 1. Header: Subtle breadcrumb + quiet Behind link */}
@@ -164,9 +164,22 @@ export const NowCard: React.FC<NowCardProps> = ({
         </button>
 
         {/* 5. Quiet Secondary Actions (Understated, never shouting) */}
-        <div className="flex items-center justify-center space-x-4 pt-1 text-xs">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 pt-1 text-xs">
+          {currentStep.index > 0 && (
+            <button
+              type="button"
+              onClick={goToPreviousStep}
+              className="text-[#2E1E14]/65 hover:text-[#2E1E14] font-semibold inline-flex items-center space-x-1 transition-colors"
+              aria-label="Go back to previous step"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span>Previous</span>
+            </button>
+          )}
+
           {currentStep.canOverrideCompletion && (
             <button
+              type="button"
               onClick={handleBiologicalOverride}
               className="text-[#986A4C] hover:text-[#2E1E14] font-semibold transition-colors"
             >
@@ -179,6 +192,7 @@ export const NowCard: React.FC<NowCardProps> = ({
               type="button"
               onClick={() => setIsDetailsOpen(!isDetailsOpen)}
               className="text-[#2E1E14]/75 hover:text-[#2E1E14] font-semibold inline-flex items-center space-x-1 transition-colors"
+              aria-expanded={isDetailsOpen}
             >
               <span>{isDetailsOpen ? 'Hide guide' : 'Detailed instructions & cues'}</span>
               {isDetailsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}

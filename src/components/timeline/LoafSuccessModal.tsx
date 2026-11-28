@@ -1,19 +1,20 @@
 import React, { useState } from 'react';
 import { format } from 'date-fns';
-import { Star, Sparkles, Trophy, Heart, Bookmark, RotateCcw, Check } from 'lucide-react';
+import { Star, Bookmark, RotateCcw, Check, X } from 'lucide-react';
 import { useSourdough } from '../../context/SourdoughContext';
 import { CompletedLoafAnimation } from '../animations/CompletedLoafAnimation';
 import { Modal } from '../common/Modal';
 
 interface LoafSuccessModalProps {
   isOpen: boolean;
+  onClose?: () => void;
   onBakeAnother: () => void;
 }
 
-export const LoafSuccessModal: React.FC<LoafSuccessModalProps> = ({ isOpen, onBakeAnother }) => {
+export const LoafSuccessModal: React.FC<LoafSuccessModalProps> = ({ isOpen, onClose, onBakeAnother }) => {
   const { activeSession, finishAndSaveBake, resetSession } = useSourdough();
   const [rating, setRating] = useState<number>(5);
-  const [notes, setNotes] = useState<string>('Golden ear with gorgeous open crumb and crispy blistered crust!');
+  const [notes, setNotes] = useState<string>('');
   const [ambientTemp, setAmbientTemp] = useState<number>(75);
   const [flourType, setFlourType] = useState<string>('Unbleached Bread Flour');
   const [isSaved, setIsSaved] = useState<boolean>(false);
@@ -21,10 +22,14 @@ export const LoafSuccessModal: React.FC<LoafSuccessModalProps> = ({ isOpen, onBa
   if (!isOpen || !activeSession) return null;
 
   const bakeStep = activeSession.steps.find(s => s.isBakeStep);
-  const coolStep = activeSession.steps.find(s => s.isCoolingStep);
 
   const handleSave = () => {
-    finishAndSaveBake(rating, notes, ambientTemp, flourType);
+    finishAndSaveBake(
+      rating,
+      notes.trim() || 'Completed sourdough bake.',
+      ambientTemp,
+      flourType
+    );
     setIsSaved(true);
   };
 
@@ -36,13 +41,31 @@ export const LoafSuccessModal: React.FC<LoafSuccessModalProps> = ({ isOpen, onBa
   return (
     <Modal
       isOpen={isOpen}
-      onClose={() => {}}
+      onClose={() => onClose && onClose()}
       maxWidthClass="max-w-md"
       backdropClass="bg-[#2E1E14]/60 backdrop-blur-sm"
       cardClass="max-h-[95vh] bg-[#FAF5EE] border border-[#D1C1A8] text-[#2E1E14]"
     >
-      {/* Animated Celebration */}
-        <CompletedLoafAnimation />
+      {/* Top Close / Return to Timeline Button */}
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Return to completed timeline"
+          className="absolute top-4 right-4 p-1.5 rounded-full text-[#2E1E14]/60 hover:text-[#2E1E14] hover:bg-[#E7CEB5] transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      )}
+
+      {/* Animated Celebration & Completion Badge */}
+      <CompletedLoafAnimation />
+      <div className="flex justify-center mt-1">
+        <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-[#E7CEB5] border border-[#D1C1A8] text-[11px] font-bold text-[#2E1E14]">
+          <Check className="w-3.5 h-3.5 text-[#986A4C]" />
+          <span>All {activeSession.steps.length} of {activeSession.steps.length} Steps Completed</span>
+        </span>
+      </div>
 
         {/* Loaf Specs Grid */}
         <div className="bg-[#E7CEB5] rounded-2xl p-4 my-4 border border-[#D1C1A8]">
@@ -98,6 +121,7 @@ export const LoafSuccessModal: React.FC<LoafSuccessModalProps> = ({ isOpen, onBa
                     key={star}
                     type="button"
                     onClick={() => setRating(star)}
+                    aria-label={`Rate ${star} out of 5 stars`}
                     className="p-1.5 transition-transform hover:scale-125 focus:outline-none"
                   >
                     <Star
@@ -147,35 +171,45 @@ export const LoafSuccessModal: React.FC<LoafSuccessModalProps> = ({ isOpen, onBa
             </div>
 
             <button
+              type="button"
               onClick={handleSave}
-              className="w-full py-4 px-4 bg-[#2E1E14] hover:bg-[#986A4C] text-[#FAF5EE] rounded-2xl font-bold text-xs flex items-center justify-center space-x-2 shadow-md transition-all active-press"
+              className="w-full py-3.5 px-4 bg-[#2E1E14] hover:bg-[#986A4C] text-[#FAF5EE] rounded-2xl font-bold text-sm flex items-center justify-center space-x-2 shadow-md transition-all active-press"
             >
               <Bookmark className="w-4 h-4" />
-              <span className="tracking-wide">SAVE TO BAKE HISTORY</span>
+              <span>Save to History</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRestart}
+              className="w-full py-2.5 px-4 text-[#2E1E14]/70 hover:text-[#2E1E14] font-semibold text-xs flex items-center justify-center space-x-1.5 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Skip &amp; Plan Another Bake</span>
             </button>
           </div>
         ) : (
-          <div className="p-4 bg-[#E7CEB5] rounded-2xl border border-[#D1C1A8] text-center space-y-1 mb-4 text-[#2E1E14]">
-            <div className="flex items-center justify-center space-x-1.5 text-[#2E1E14] font-bold text-xs">
-              <Check className="w-4 h-4 text-[#986A4C]" />
-              <span>Saved to your Bake Archive!</span>
+          <div className="space-y-4">
+            <div className="p-4 bg-[#E7CEB5] rounded-2xl border border-[#D1C1A8] text-center space-y-1 text-[#2E1E14]">
+              <div className="flex items-center justify-center space-x-1.5 text-[#2E1E14] font-bold text-xs">
+                <Check className="w-4 h-4 text-[#986A4C]" />
+                <span>Saved to your Bake History!</span>
+              </div>
+              <p className="text-[11px] text-[#2E1E14]/75">
+                Your timing, crumb rating, and notes are preserved.
+              </p>
             </div>
-            <p className="text-[11px] text-[#2E1E14]/75">
-              Your timing, crumb ratings, and notes are preserved.
-            </p>
+
+            <button
+              type="button"
+              onClick={handleRestart}
+              className="w-full py-3.5 bg-[#2E1E14] hover:bg-[#986A4C] text-[#FAF5EE] rounded-2xl font-bold text-sm flex items-center justify-center space-x-2 transition-all active-press shadow-xs"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Plan Another Bake</span>
+            </button>
           </div>
         )}
-
-        {/* Start Another Bake */}
-        <div className="mt-4 pt-4 border-t border-[#D1C1A8]">
-          <button
-            onClick={handleRestart}
-            className="w-full py-3.5 bg-[#2E1E14] hover:bg-[#986A4C] text-[#FAF5EE] rounded-2xl font-bold text-xs flex items-center justify-center space-x-2 transition-all active-press shadow-xs"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span className="tracking-wide">PLAN ANOTHER BAKE</span>
-          </button>
-        </div>
     </Modal>
   );
 };

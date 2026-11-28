@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { X, Clock, AlertCircle, Sparkles, Snowflake, ArrowRight, Check } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { format } from 'date-fns';
+import { X, Clock, ArrowRight, Check } from 'lucide-react';
 import { useSourdough } from '../../context/SourdoughContext';
 import { Modal } from '../common/Modal';
 
@@ -12,52 +13,149 @@ type DelayReason = 'starter_late' | 'bulk_late' | 'started_late' | 'bake_later' 
 
 export const RunningBehindModal: React.FC<RunningBehindModalProps> = ({ isOpen, onClose }) => {
   const { adjustRunningBehind, activeSession } = useSourdough();
-  const [selectedReason, setSelectedReason] = useState<DelayReason>('starter_late');
+  const [selectedReason, setSelectedReason] = useState<DelayReason>('started_late');
   const [customMinutes, setCustomMinutes] = useState<number>(45);
 
-  if (!isOpen || !activeSession) return null;
+  const stageFlags = useMemo(() => {
+    if (!activeSession) {
+      return {
+        canDelayStarter: false,
+        canDelayBulk: false,
+        canExtendRetard: false,
+        canShortenRetard: false,
+        shortenBlockedReason: ''
+      };
+    }
+    const currIdx = activeSession.currentStepIndex;
+    const currentStep = activeSession.steps[currIdx];
+    const bulkIdx = activeSession.steps.findIndex(
+      s => s.id === 'bulk-complete' || s.id === 'stretch-fold-3' || s.id === 'stretch-fold-4'
+    );
+    const retardIdx = activeSession.steps.findIndex(s => s.isColdRetard);
 
-  const reasons: { id: DelayReason; title: string; subtitle: string; defaultMinutes: number; explanation: string }[] = [
+    const canDelayStarter = currentStep?.phase === 'starter';
+    const canDelayBulk = bulkIdx !== -1 ? currIdx <= bulkIdx : currentStep?.phase === 'ferment';
+    const canExtendRetard = retardIdx !== -1 && currIdx <= retardIdx && activeSession.coldRetardHours < 48;
+    const canShortenRetard = retardIdx !== -1 && currIdx <= retardIdx && activeSession.coldRetardHours > 12;
+
+    let shortenBlockedReason = '';
+    if (retardIdx === -1 || currIdx > retardIdx) {
+      shortenBlockedReason = 'Cold retard step already passed';
+    } else if (activeSession.coldRetardHours <= 12) {
+      shortenBlockedReason = 'Already at 12h minimum cold retard';
+    }
+
+    return {
+      canDelayStarter,
+      canDelayBulk,
+      canExtendRetard,
+      canShortenRetard,
+      shortenBlockedReason
+    };
+  }, [activeSession]);
+
+  const reasons: {
+    id: DelayReason;
+    title: string;
+    subtitle: string;
+    defaultMinutes: number;
+    explanation: string;
+    disabled: boolean;
+    disabledReason?: string;
+  }[] = useMemo(() => [
     {
       id: 'starter_late',
       title: '🌱 Starter isn\'t peaked yet',
       subtitle: 'Needs more time to double and dome',
       defaultMinutes: 60,
-      explanation: 'Extends starter fermentation. Pushes all downstream mix and baking steps forward.'
+      explanation: 'Extends starter fermentation and shifts all downstream steps forward.',
+      disabled: !stageFlags.canDelayStarter,
+      disabledReason: 'Starter phase already completed'
     },
     {
       id: 'bulk_late',
       title: '🌡️ Bulk fermentation isn\'t ready',
       subtitle: 'Dough has not reached 50–75% rise',
       defaultMinutes: 60,
-      explanation: 'Adds extra bulk fermentation time so gluten and flavor develop properly before shaping.'
+      explanation: 'Adds extra bulk fermentation time so gluten and flavor develop properly before shaping.',
+      disabled: !stageFlags.canDelayBulk,
+      disabledReason: 'Bulk fermentation already completed'
     },
     {
       id: 'started_late',
       title: '⏱️ I started late / fell behind',
       subtitle: 'Shift current step start time to right now',
       defaultMinutes: 0,
-      explanation: 'Aligns the current step timestamp with actual real-world clock time right now.'
+      explanation: 'Aligns the current step timestamp with the current clock time.',
+      disabled: false
     },
     {
       id: 'bake_later',
       title: '❄️ I need to bake later',
-      subtitle: 'Extend refrigerator cold sleep safely',
-      defaultMinutes: 240, // 4 hours
-      explanation: 'Extends the cold retard window. Cold temperature pauses yeast while enhancing crust blisters and flavor (safe up to 48h).'
+      subtitle: 'Extend cold retard safely (up to 48h)',
+      defaultMinutes: 240,
+      explanation: 'Extends cold retard to pause yeast while deepening flavor and crust blisters.',
+      disabled: !stageFlags.canExtendRetard,
+      disabledReason: activeSession && activeSession.coldRetardHours >= 48
+        ? 'Already at 48h maximum cold retard'
+        : 'Cold retard step already passed'
     },
     {
       id: 'bake_sooner',
       title: '🔥 I need to bake sooner',
-      subtitle: 'Shorten refrigerator cold retard',
-      defaultMinutes: 120, // 2 hours
-      explanation: 'Shortens the refrigerator sleep down to the 12-hour minimum required for clean scoring and structural integrity.'
+      subtitle: 'Shorten cold retard (12h minimum)',
+      defaultMinutes: 120,
+      explanation: 'Shortens cold retard down to the 12-hour minimum needed for clean scoring.',
+      disabled: !stageFlags.canShortenRetard,
+      disabledReason: stageFlags.shortenBlockedReason
     }
-  ];
+  ], [stageFlags, activeSession]);
 
-  const currentOption = reasons.find(r => r.id === selectedReason)!;
+  // Auto-select first enabled reason when modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    const firstValid = reasons.find(r => !r.disabled);
+    if (firstValid) {
+      setSelectedReason(firstValid.id);
+      setCustomMinutes(firstValid.defaultMinutes);
+    }
+  }, [isOpen, reasons]);
+
+  // Live preview of resulting Oven Bake time (Rule 8: Reduce Short-Term Memory Load)
+  const previewBakeTime = useMemo(() => {
+    if (!activeSession) return null;
+    const bakeStep = activeSession.steps.find(s => s.isBakeStep);
+    if (!bakeStep) return null;
+
+    const currStep = activeSession.steps[activeSession.currentStepIndex];
+    let shiftMs = 0;
+
+    if (selectedReason === 'starter_late' || selectedReason === 'bulk_late') {
+      shiftMs = customMinutes * 60000;
+    } else if (selectedReason === 'started_late' && currStep) {
+      shiftMs = Date.now() - currStep.startTime.getTime();
+    } else if (selectedReason === 'bake_later') {
+      const currentRetardMin = activeSession.coldRetardHours * 60;
+      const newRetardMin = Math.min(2880, currentRetardMin + (customMinutes || 240));
+      shiftMs = (newRetardMin - currentRetardMin) * 60000;
+    } else if (selectedReason === 'bake_sooner') {
+      const currentRetardMin = activeSession.coldRetardHours * 60;
+      const newRetardMin = Math.max(720, currentRetardMin - (customMinutes || 120));
+      shiftMs = (newRetardMin - currentRetardMin) * 60000;
+    }
+
+    return new Date(bakeStep.startTime.getTime() + shiftMs);
+  }, [activeSession, selectedReason, customMinutes]);
+
+  if (!isOpen || !activeSession) return null;
+
+  const currentOption = reasons.find(r => r.id === selectedReason) || reasons.find(r => !r.disabled)!;
+  const durationPresets = selectedReason === 'bake_later' || selectedReason === 'bake_sooner'
+    ? [60, 120, 240, 360]
+    : [30, 45, 60, 120];
 
   const handleApply = () => {
+    if (currentOption.disabled) return;
     adjustRunningBehind(selectedReason, customMinutes);
     onClose();
   };
@@ -72,7 +170,7 @@ export const RunningBehindModal: React.FC<RunningBehindModalProps> = ({ isOpen, 
           </div>
           <div>
             <h3 className="font-serif text-lg font-bold text-[#2E1E14]">
-              I'm Running Behind
+              Adjust Schedule
             </h3>
             <p className="text-xs text-[#2E1E14]/75">
               Intelligent biological rescheduling
@@ -80,38 +178,45 @@ export const RunningBehindModal: React.FC<RunningBehindModalProps> = ({ isOpen, 
           </div>
         </div>
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close adjust schedule modal"
           className="p-2 rounded-full text-[#2E1E14]/70 hover:text-[#2E1E14] hover:bg-[#E7CEB5] transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
       </div>
 
-      {/* Reason Selector */}
+      {/* Reason Selector (Rule 5: invalid options clearly disabled) */}
       <div className="mt-4 space-y-2">
         <label className="block text-[11px] font-bold uppercase tracking-wider text-[#2E1E14]/70 mb-1">
           What's happening?
         </label>
 
         {reasons.map((r) => {
-          const isSelected = selectedReason === r.id;
+          const isSelected = selectedReason === r.id && !r.disabled;
           return (
             <button
               key={r.id}
               type="button"
+              disabled={r.disabled}
               onClick={() => {
                 setSelectedReason(r.id);
                 setCustomMinutes(r.defaultMinutes);
               }}
-              className={`w-full text-left p-3.5 rounded-2xl border transition-all flex items-center justify-between active-press ${
-                isSelected
-                  ? 'border-[#2E1E14] bg-[#E7CEB5] text-[#2E1E14] shadow-xs ring-1 ring-[#2E1E14]/30'
-                  : 'border-[#D1C1A8] bg-[#FAF5EE] hover:bg-[#E7CEB5]/60 text-[#2E1E14]'
+              className={`w-full text-left p-3 rounded-2xl border transition-all flex items-center justify-between ${
+                r.disabled
+                  ? 'border-[#D1C1A8]/50 bg-[#FAF5EE]/50 text-[#2E1E14]/45 opacity-55 cursor-not-allowed'
+                  : isSelected
+                    ? 'border-[#2E1E14] bg-[#E7CEB5] text-[#2E1E14] shadow-xs ring-1 ring-[#2E1E14]/30 active-press'
+                    : 'border-[#D1C1A8] bg-[#FAF5EE] hover:bg-[#E7CEB5]/60 text-[#2E1E14] active-press'
               }`}
             >
               <div>
-                <div className="font-bold text-sm font-serif text-[#2E1E14]">{r.title}</div>
-                <div className="text-xs text-[#2E1E14]/75 mt-0.5">{r.subtitle}</div>
+                <div className="font-bold text-sm font-serif">{r.title}</div>
+                <div className="text-xs opacity-75 mt-0.5">
+                  {r.disabled && r.disabledReason ? r.disabledReason : r.subtitle}
+                </div>
               </div>
               {isSelected && (
                 <div className="w-5 h-5 rounded-full bg-[#2E1E14] text-[#FAF5EE] flex items-center justify-center flex-shrink-0 shadow-xs">
@@ -123,19 +228,20 @@ export const RunningBehindModal: React.FC<RunningBehindModalProps> = ({ isOpen, 
         })}
       </div>
 
-      {/* Time adjustment slider for this reason */}
-      {selectedReason !== 'started_late' && (
+      {/* Time adjustment selector */}
+      {selectedReason !== 'started_late' && !currentOption.disabled && (
         <div className="mt-4 pt-3.5 border-t border-[#D1C1A8] space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-[#2E1E14]">
               Adjustment Duration:
             </span>
             <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-xl bg-[#E7CEB5] text-[#2E1E14] border border-[#D1C1A8]">
-              {customMinutes >= 60 ? `+${customMinutes / 60}h` : `+${customMinutes}m`}
+              {selectedReason === 'bake_sooner' ? '-' : '+'}
+              {customMinutes >= 60 ? `${customMinutes / 60}h` : `${customMinutes}m`}
             </span>
           </div>
           <div className="grid grid-cols-4 gap-2">
-            {[30, 45, 60, 120].map((mins) => (
+            {durationPresets.map((mins) => (
               <button
                 key={mins}
                 type="button"
@@ -146,7 +252,8 @@ export const RunningBehindModal: React.FC<RunningBehindModalProps> = ({ isOpen, 
                     : 'bg-[#E7CEB5] text-[#2E1E14] border-[#D1C1A8] hover:bg-[#D1C1A8]/50'
                 }`}
               >
-                +{mins >= 60 ? `${mins / 60}h` : `${mins}m`}
+                {selectedReason === 'bake_sooner' ? '-' : '+'}
+                {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
               </button>
             ))}
           </div>
@@ -156,13 +263,25 @@ export const RunningBehindModal: React.FC<RunningBehindModalProps> = ({ isOpen, 
         </div>
       )}
 
-      {/* Action Button (52px Touch Target) */}
-      <div className="mt-5">
+      {/* Previewed Bake Time */}
+      {previewBakeTime && (
+        <div className="mt-3.5 flex items-center justify-between text-xs bg-[#E7CEB5]/70 px-3.5 py-2.5 rounded-xl border border-[#D1C1A8]">
+          <span className="font-semibold text-[#2E1E14]/80">New Oven Bake Time:</span>
+          <span className="font-mono font-bold text-[#986A4C]">
+            {format(previewBakeTime, 'EEE, h:mm a')}
+          </span>
+        </div>
+      )}
+
+      {/* Action Button */}
+      <div className="mt-4">
         <button
+          type="button"
           onClick={handleApply}
-          className="w-full py-4 px-4 bg-[#2E1E14] hover:bg-[#986A4C] text-[#FAF5EE] rounded-2xl font-bold shadow-md flex items-center justify-center space-x-2 transition-all active-press"
+          disabled={currentOption.disabled}
+          className="w-full py-3.5 px-4 bg-[#2E1E14] hover:bg-[#986A4C] disabled:opacity-45 disabled:cursor-not-allowed text-[#FAF5EE] rounded-2xl font-bold text-sm shadow-md flex items-center justify-center space-x-2 transition-all active-press"
         >
-          <span className="tracking-wide">UPDATE MY SCHEDULE</span>
+          <span>Update Schedule</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>

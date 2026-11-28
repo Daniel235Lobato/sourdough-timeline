@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { X, Play, Clock, Sparkles, ArrowRight } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { X, Play, ArrowRight } from 'lucide-react';
 import { format } from 'date-fns';
 import { useSourdough } from '../../context/SourdoughContext';
+import { startFromChosenStep } from '../../engine/scheduler';
 import { Modal } from '../common/Modal';
 import { StepInstructionIcon } from '../icons/StepIcons';
 
@@ -16,9 +17,29 @@ export const StartFromStepModal: React.FC<StartFromStepModalProps> = ({
   onClose,
   onSyncComplete
 }) => {
-  const { selectedRecipe, startFromStep } = useSourdough();
-  const [selectedStepIndex, setSelectedStepIndex] = useState<number>(4); // Stretch & fold default
+  const { selectedRecipe, activeSession, startFromStep } = useSourdough();
+  const safeDefaultIdx = Math.min(4, Math.max(0, selectedRecipe.steps.length - 1));
+  const [selectedStepIndex, setSelectedStepIndex] = useState<number>(safeDefaultIdx);
   const [currentTimeStr, setCurrentTimeStr] = useState<string>(format(new Date(), 'HH:mm'));
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedStepIndex(Math.min(4, Math.max(0, selectedRecipe.steps.length - 1)));
+      setCurrentTimeStr(format(new Date(), 'HH:mm'));
+    }
+  }, [isOpen, selectedRecipe.id, selectedRecipe.steps.length]);
+
+  const previewBakeTime = useMemo(() => {
+    if (!currentTimeStr || !currentTimeStr.includes(':')) return null;
+    const [hours, minutes] = currentTimeStr.split(':').map(Number);
+    if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+    const now = new Date();
+    const effectiveTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0);
+    const retardHours = activeSession?.coldRetardHours || selectedRecipe.defaultRetardHours || 14;
+    const previewSteps = startFromChosenStep(selectedRecipe, selectedStepIndex, effectiveTime, retardHours);
+    const bakeStep = previewSteps.find(s => s.isBakeStep) || previewSteps[previewSteps.length - 1];
+    return bakeStep?.startTime || null;
+  }, [currentTimeStr, selectedRecipe, selectedStepIndex, activeSession?.coldRetardHours]);
 
   if (!isOpen) return null;
 
@@ -50,7 +71,9 @@ export const StartFromStepModal: React.FC<StartFromStepModalProps> = ({
           </div>
         </div>
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close start from step modal"
           className="p-2 rounded-full text-[#2E1E14]/70 hover:text-[#2E1E14] hover:bg-[#E7CEB5] transition-colors"
         >
           <X className="w-5 h-5" />
@@ -99,15 +122,25 @@ export const StartFromStepModal: React.FC<StartFromStepModalProps> = ({
             className="w-full bg-[#E7CEB5] border border-[#D1C1A8] rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#2E1E14] focus:outline-none focus:ring-2 focus:ring-[#2E1E14]"
           />
         </div>
+        {/* Previewed Oven Bake Time */}
+        {previewBakeTime && (
+          <div className="flex items-center justify-between text-xs bg-[#E7CEB5]/70 px-3.5 py-2.5 rounded-xl border border-[#D1C1A8]">
+            <span className="font-semibold text-[#2E1E14]/80">Estimated Oven Bake:</span>
+            <span className="font-mono font-bold text-[#986A4C]">
+              {format(previewBakeTime, 'EEE, h:mm a')}
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* Submit (52px Touch Target) */}
-      <div className="mt-5">
+      {/* Submit */}
+      <div className="mt-4">
         <button
+          type="button"
           onClick={handleStartFromSelected}
-          className="w-full py-4 px-4 bg-[#2E1E14] hover:bg-[#986A4C] text-[#FAF5EE] rounded-2xl font-bold shadow-md flex items-center justify-center space-x-2 transition-all active-press"
+          className="w-full py-3.5 px-4 bg-[#2E1E14] hover:bg-[#986A4C] text-[#FAF5EE] rounded-2xl font-bold text-sm shadow-md flex items-center justify-center space-x-2 transition-all active-press"
         >
-          <span className="tracking-wide">GENERATE REMAINING TIMELINE</span>
+          <span>Build Remaining Timeline</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>

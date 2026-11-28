@@ -8,7 +8,9 @@ import {
   X, 
   Sparkles, 
   Volume2,
-  Info
+  VolumeX,
+  Info,
+  Keyboard
 } from 'lucide-react';
 import { useSourdough } from '../../context/SourdoughContext';
 import { Modal } from './Modal';
@@ -27,8 +29,12 @@ export const NotificationBanner: React.FC<NotificationBannerProps> = ({
     isPushSubscribing, 
     isIOS, 
     isStandalone, 
-    subscribeToPushNotifications, 
-    setNotificationsEnabled 
+    soundEnabled,
+    setSoundEnabled,
+    notificationsEnabled,
+    setNotificationsEnabled,
+    subscribeToPushNotifications,
+    showToast
   } = useSourdough();
 
   const [activeTab, setActiveTab] = useState<'ios' | 'android' | 'settings'>('ios');
@@ -229,20 +235,90 @@ export const NotificationBanner: React.FC<NotificationBannerProps> = ({
           </div>
         )}
 
-        {/* Tab 3: Sound & Troubleshooting Tips */}
+        {/* Tab 3: Sound, Controls & Shortcuts */}
         {activeTab === 'settings' && (
           <div className="space-y-3 bg-[#E7CEB5]/50 p-4 rounded-2xl text-xs text-[#2E1E14] border border-[#D1C1A8] animate-fade-in">
-            <div className="flex items-start space-x-2.5">
-              <Volume2 className="w-4 h-4 text-[#986A4C] shrink-0 mt-0.5" />
-              <div>
-                <span className="font-bold text-[#2E1E14]">Kitchen Oven Bell Chime</span>
-                <p className="mt-0.5 text-[#2E1E14]/75">
-                  Each step timer plays a realistic oven chime at 00:00:00. Ensure your device ringer / volume is on.
-                </p>
+            {/* Sound Chime Control */}
+            <div className="flex items-center justify-between gap-3 bg-[#FAF5EE] p-3 rounded-xl border border-[#D1C1A8]">
+              <div className="flex items-center space-x-2.5 min-w-0">
+                {soundEnabled ? (
+                  <Volume2 className="w-4 h-4 text-[#986A4C] shrink-0" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-[#2E1E14]/50 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <span className="font-bold text-[#2E1E14] block">Kitchen Bell Chime</span>
+                  <span className="text-[11px] text-[#2E1E14]/70">Play audio chime when timers finish</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={soundEnabled}
+                aria-label="Toggle kitchen bell chime"
+                onClick={() => {
+                  const next = !soundEnabled;
+                  setSoundEnabled(next);
+                  showToast(next ? 'Kitchen chimes enabled' : 'Kitchen chimes muted', false);
+                }}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                  soundEnabled ? 'bg-[#2E1E14]' : 'bg-[#D1C1A8]'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-[#FAF5EE] shadow-xs transition-transform ${
+                    soundEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Step Timer Alerts Control */}
+            <div className="flex items-center justify-between gap-3 bg-[#FAF5EE] p-3 rounded-xl border border-[#D1C1A8]">
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <Bell className="w-4 h-4 text-[#986A4C] shrink-0" />
+                <div className="min-w-0">
+                  <span className="font-bold text-[#2E1E14] block">Timer Reminder Alerts</span>
+                  <span className="text-[11px] text-[#2E1E14]/70">Notify when it's time for the next step</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={notificationsEnabled}
+                aria-label="Toggle timer reminder alerts"
+                onClick={() => {
+                  const next = !notificationsEnabled;
+                  setNotificationsEnabled(next);
+                  showToast(next ? 'Timer alerts enabled' : 'Timer alerts paused', false);
+                }}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                  notificationsEnabled ? 'bg-[#2E1E14]' : 'bg-[#D1C1A8]'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-[#FAF5EE] shadow-xs transition-transform ${
+                    notificationsEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Keyboard Shortcuts for Power / Desktop Users */}
+            <div className="bg-[#FAF5EE] p-3 rounded-xl border border-[#D1C1A8] space-y-1.5">
+              <div className="flex items-center space-x-2 font-bold text-[#2E1E14]">
+                <Keyboard className="w-4 h-4 text-[#986A4C]" />
+                <span>Keyboard Shortcuts</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px] text-[#2E1E14]/80 pt-0.5">
+                <div><kbd className="px-1.5 py-0.5 rounded bg-[#E7CEB5] font-mono font-bold text-[10px]">Space</kbd> Start / Complete</div>
+                <div><kbd className="px-1.5 py-0.5 rounded bg-[#E7CEB5] font-mono font-bold text-[10px]">I</kbd> Toggle Guide</div>
+                <div><kbd className="px-1.5 py-0.5 rounded bg-[#E7CEB5] font-mono font-bold text-[10px]">Ctrl+Z</kbd> Undo Action</div>
+                <div><kbd className="px-1.5 py-0.5 rounded bg-[#E7CEB5] font-mono font-bold text-[10px]">1 / 2 / 3</kbd> Switch Tabs</div>
               </div>
             </div>
 
-            <div className="flex items-start space-x-2.5">
+            <div className="flex items-start space-x-2.5 pt-1">
               <Info className="w-4 h-4 text-[#986A4C] shrink-0 mt-0.5" />
               <div>
                 <span className="font-bold text-[#2E1E14]">iPhone Notification Settings</span>
