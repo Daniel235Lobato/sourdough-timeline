@@ -6,7 +6,9 @@ import {
   Sliders, 
   Snowflake, 
   Play,
-  X
+  X,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { useSourdough } from '../../context/SourdoughContext';
 import { ScheduledStep } from '../../types/timeline';
@@ -31,6 +33,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onNavigateHome }) =>
   } = useSourdough();
 
   const [isOptionsMenuOpen, setIsOptionsMenuOpen] = useState(false);
+  const [isJourneyOpen, setIsJourneyOpen] = useState(false);
   const [isRunningBehindOpen, setIsRunningBehindOpen] = useState(false);
   const [isStartFromStepOpen, setIsStartFromStepOpen] = useState(false);
   const [isAdjustRetardOpen, setIsAdjustRetardOpen] = useState(false);
@@ -114,23 +117,38 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onNavigateHome }) =>
         </div>
       )}
 
-      {/* Main Vertical Timeline Header with Options Menu */}
-      <div className="space-y-4 pt-1">
-        <div className="flex items-center justify-between px-1 relative">
-          <div>
-            <h1 className="font-serif text-2xl sm:text-3xl font-extrabold text-[#2E1E14] tracking-tight leading-tight">
-              Sourdough Journey
-            </h1>
-            <p className="text-sm text-[#2E1E14]/75 mt-0.5">
-              {activeSession.steps.length} Milestones
-            </p>
-          </div>
+      {/* Collapsible Sourdough Journey Section */}
+      <div className="space-y-3 pt-0.5">
+        <div className="rounded-2xl bg-[#E7CEB5]/70 border border-[#D1C1A8] px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setIsJourneyOpen(prev => !prev)}
+            className="flex-1 flex items-center justify-between text-left min-w-0 pr-2 active-press"
+            aria-expanded={isJourneyOpen}
+            aria-label={isJourneyOpen ? 'Collapse Sourdough Journey' : 'Expand Sourdough Journey'}
+          >
+            <div className="min-w-0">
+              <h1 className="font-serif text-lg sm:text-xl font-extrabold text-[#2E1E14] tracking-tight leading-tight">
+                Sourdough Journey
+              </h1>
+              <p className="text-xs text-[#2E1E14]/70 mt-0.5">
+                {activeSession.steps.length} Milestones · {isJourneyOpen ? 'Tap to hide' : 'Tap to view all steps'}
+              </p>
+            </div>
+            <span className="w-7 h-7 rounded-xl bg-[#FAF5EE] border border-[#D1C1A8] flex items-center justify-center text-[#2E1E14] shrink-0 ml-2">
+              {isJourneyOpen ? (
+                <ChevronUp className="w-4 h-4 text-[#986A4C]" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#986A4C]" />
+              )}
+            </span>
+          </button>
 
           {/* Options Button to open Centered Modal */}
           <button
             type="button"
             onClick={() => setIsOptionsMenuOpen(true)}
-            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#E7CEB5] hover:bg-[#FAF5EE] border border-[#D1C1A8] text-xs font-bold text-[#2E1E14] transition-all shadow-2xs active-press"
+            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#FAF5EE] hover:bg-[#E7CEB5] border border-[#D1C1A8] text-xs font-bold text-[#2E1E14] transition-all shadow-2xs active-press shrink-0"
             aria-haspopup="dialog"
             aria-expanded={isOptionsMenuOpen}
             aria-label="Open bake options menu"
@@ -140,20 +158,22 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onNavigateHome }) =>
           </button>
         </div>
 
-        {/* Milestone Steps */}
-        <div className="space-y-3 pl-1">
-          {activeSession.steps.map((step, idx) => (
-            <TimelineItem
-              key={step.id}
-              step={step}
-              isActive={idx === activeSession.currentStepIndex && !activeSession.isCompleted}
-              isFirst={idx === 0}
-              isLast={idx === activeSession.steps.length - 1}
-              onSelectStep={(targetIdx) => advanceToStepIndex(targetIdx)}
-              onOpenDetail={(targetStep) => setSelectedDetailStep(targetStep)}
-            />
-          ))}
-        </div>
+        {/* Milestone Steps (Only rendered when expanded) */}
+        {isJourneyOpen && (
+          <div className="space-y-3 pl-1 pt-1 animate-fade-in">
+            {activeSession.steps.map((step, idx) => (
+              <TimelineItem
+                key={step.id}
+                step={step}
+                isActive={idx === activeSession.currentStepIndex && !activeSession.isCompleted}
+                isFirst={idx === 0}
+                isLast={idx === activeSession.steps.length - 1}
+                onSelectStep={(targetIdx) => advanceToStepIndex(targetIdx)}
+                onOpenDetail={(targetStep) => setSelectedDetailStep(targetStep)}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Cold Retard Modal */}
