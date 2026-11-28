@@ -143,6 +143,48 @@
   animation: timerBreathe 4s ease-in-out infinite;
 }
 
+/* 3D Split-Flap Mechanical Flip Timer Animations */
+@keyframes flipTopDown {
+  0% {
+    transform: rotateX(0deg);
+    filter: brightness(1);
+  }
+  100% {
+    transform: rotateX(-90deg);
+    filter: brightness(0.65);
+  }
+}
+
+@keyframes flipBottomDown {
+  0% {
+    transform: rotateX(90deg);
+    filter: brightness(0.7);
+  }
+  100% {
+    transform: rotateX(0deg);
+    filter: brightness(1);
+  }
+}
+
+.flip-perspective {
+  perspective: 420px;
+}
+
+.flip-top-leaf {
+  transform-origin: 50% 100%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  animation: flipTopDown 0.28s cubic-bezier(0.37, 0.01, 0.94, 0.35) forwards;
+}
+
+.flip-bottom-leaf {
+  transform-origin: 50% 0%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: rotateX(90deg);
+  animation: flipBottomDown 0.28s cubic-bezier(0.15, 0.45, 0.28, 1) 0.26s forwards;
+}
+
 /* Tactile micro-press feedback for buttons & interactive elements (100% -> 97.5% -> 100%) */
 button, 
 [role="button"], 

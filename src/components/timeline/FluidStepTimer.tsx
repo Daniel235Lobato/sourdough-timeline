@@ -1,7 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { BellRing, Sparkles } from 'lucide-react';
 import { ScheduledStep } from '../../types/timeline';
-import { CountdownResult, formatDurationToHMS } from '../../hooks/useCountdown';
+import { CountdownResult } from '../../hooks/useCountdown';
 
 interface FluidStepTimerProps {
   currentStep: ScheduledStep;
@@ -11,26 +11,148 @@ interface FluidStepTimerProps {
   isZeroDurationStep: boolean;
 }
 
-const RADIUS = 82;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-const TICK_ANGLES = Array.from({ length: 24 }, (_, i) => i * 15);
+interface FlipCardProps {
+  value: string;
+  label: string;
+  isComplete?: boolean;
+  isLarge?: boolean;
+  resetKey: string;
+}
 
 /**
- * Format duration or countdown into a clean, readable display.
- * Shows MM:SS when under 1 hour for larger visual presence, or H:MM:SS when >= 1 hour.
+ * Single mechanical 3D split-flap card (e.g. "29" with top/bottom folding leaves).
  */
-function formatDisplayDigits(totalMinutes: number, countdown: CountdownResult, isRunning: boolean): string {
-  if (!isRunning) {
-    const hms = formatDurationToHMS(totalMinutes);
-    return hms.startsWith('00:') ? hms.slice(3) : hms;
-  }
-  if (countdown.hours === 0) {
-    const m = countdown.minutes.toString().padStart(2, '0');
-    const s = countdown.seconds.toString().padStart(2, '0');
-    return `${m}:${s}`;
-  }
-  return `${countdown.hours}:${countdown.minutes.toString().padStart(2, '0')}:${countdown.seconds.toString().padStart(2, '0')}`;
-}
+const FlipCard: React.FC<FlipCardProps> = ({
+  value,
+  label,
+  isComplete = false,
+  isLarge = false,
+  resetKey
+}) => {
+  const [prevValue, setPrevValue] = useState<string>(value);
+  const [isFlipping, setIsFlipping] = useState<boolean>(false);
+  const [flipId, setFlipId] = useState<number>(0);
+  const lastValueRef = useRef<string>(value);
+  const lastResetKeyRef = useRef<string>(resetKey);
+
+  useEffect(() => {
+    // If the active step changed, snap immediately without flipping
+    if (lastResetKeyRef.current !== resetKey) {
+      lastResetKeyRef.current = resetKey;
+      lastValueRef.current = value;
+      setPrevValue(value);
+      setIsFlipping(false);
+      return;
+    }
+
+    if (value !== lastValueRef.current) {
+      const oldVal = lastValueRef.current;
+      lastValueRef.current = value;
+      setPrevValue(oldVal);
+      setIsFlipping(true);
+      setFlipId((id) => id + 1);
+
+      const timer = setTimeout(() => {
+        setPrevValue(value);
+        setIsFlipping(false);
+      }, 560);
+
+      return () => clearTimeout(timer);
+    }
+  }, [value, resetKey]);
+
+  const cardSizeClass = isLarge
+    ? 'w-[86px] h-[84px] sm:w-[98px] sm:h-[96px]'
+    : 'w-[70px] h-[74px] sm:w-[82px] sm:h-[86px]';
+
+  const digitSizeClass = isLarge
+    ? 'text-[44px] sm:text-[52px]'
+    : 'text-[36px] sm:text-[44px]';
+
+  const topSurface = isComplete
+    ? 'bg-gradient-to-b from-[#A87655] to-[#986A4C] text-[#FAF5EE]'
+    : 'bg-gradient-to-b from-[#3A271B] to-[#2E1E14] text-[#FAF5EE]';
+
+  const bottomSurface = isComplete
+    ? 'bg-gradient-to-b from-[#8A5E42] to-[#7D5338] text-[#FAF5EE]'
+    : 'bg-gradient-to-b from-[#26180F] to-[#2E1E14] text-[#FAF5EE]';
+
+  return (
+    <div className="flex flex-col items-center">
+      <div
+        className={`relative ${cardSizeClass} rounded-2xl shadow-md border border-[#2E1E14]/20 select-none flip-perspective`}
+      >
+        {/* 1. Static Top Half (reveals NEW value underneath as top leaf falls) */}
+        <div
+          className={`absolute inset-x-0 top-0 h-1/2 overflow-hidden rounded-t-2xl ${topSurface}`}
+        >
+          <div className="w-full h-[200%] flex items-center justify-center">
+            <span className={`font-mono font-extrabold tabular-nums leading-none tracking-tight ${digitSizeClass}`}>
+              {value}
+            </span>
+          </div>
+        </div>
+
+        {/* 2. Static Bottom Half (shows OLD value until bottom leaf snaps down) */}
+        <div
+          className={`absolute inset-x-0 bottom-0 h-1/2 overflow-hidden rounded-b-2xl ${bottomSurface}`}
+        >
+          <div className="w-full h-[200%] -translate-y-1/2 flex items-center justify-center">
+            <span className={`font-mono font-extrabold tabular-nums leading-none tracking-tight ${digitSizeClass}`}>
+              {isFlipping ? prevValue : value}
+            </span>
+          </div>
+        </div>
+
+        {/* 3. Animated Top Leaf (OLD value folding downward) */}
+        {isFlipping && (
+          <div
+            key={`top-${flipId}`}
+            className={`absolute inset-x-0 top-0 h-1/2 overflow-hidden rounded-t-2xl z-20 flip-top-leaf ${topSurface}`}
+          >
+            <div className="w-full h-[200%] flex items-center justify-center">
+              <span className={`font-mono font-extrabold tabular-nums leading-none tracking-tight ${digitSizeClass}`}>
+                {prevValue}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* 4. Animated Bottom Leaf (NEW value unfolding into place) */}
+        {isFlipping && (
+          <div
+            key={`bottom-${flipId}`}
+            className={`absolute inset-x-0 bottom-0 h-1/2 overflow-hidden rounded-b-2xl z-20 flip-bottom-leaf ${bottomSurface}`}
+          >
+            <div className="w-full h-[200%] -translate-y-1/2 flex items-center justify-center">
+              <span className={`font-mono font-extrabold tabular-nums leading-none tracking-tight ${digitSizeClass}`}>
+                {value}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Center Split Hinge Line & Side Notches */}
+        <div
+          className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[2px] bg-black/35 z-30 shadow-[0_1px_0_rgba(255,255,255,0.08)]"
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 w-[4px] h-2.5 rounded-r-sm bg-[#D1C1A8]/70 z-30"
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 w-[4px] h-2.5 rounded-l-sm bg-[#D1C1A8]/70 z-30"
+          aria-hidden="true"
+        />
+      </div>
+
+      <span className="mt-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#2E1E14]/60">
+        {label}
+      </span>
+    </div>
+  );
+};
 
 export const FluidStepTimer: React.FC<FluidStepTimerProps> = ({
   currentStep,
@@ -41,19 +163,35 @@ export const FluidStepTimer: React.FC<FluidStepTimerProps> = ({
 }) => {
   const isComplete = !isZeroDurationStep && isTimerRunning && countdown.isPast;
 
-  // Progress fraction (0 to 1)
-  const progressFraction = useMemo(() => {
-    if (isZeroDurationStep || isComplete) return 1;
+  // Compute display hours, minutes, seconds
+  const { hoursStr, minutesStr, secondsStr, showHours } = useMemo(() => {
+    if (!isTimerRunning) {
+      const totalSeconds = Math.max(0, Math.floor(currentStep.durationMinutes * 60));
+      const h = Math.floor(totalSeconds / 3600);
+      const m = Math.floor((totalSeconds % 3600) / 60);
+      const s = totalSeconds % 60;
+      return {
+        hoursStr: h.toString().padStart(2, '0'),
+        minutesStr: m.toString().padStart(2, '0'),
+        secondsStr: s.toString().padStart(2, '0'),
+        showHours: h > 0
+      };
+    }
+
+    const initialHasHours = currentStep.durationMinutes >= 60 || countdown.hours > 0;
+    return {
+      hoursStr: countdown.hours.toString().padStart(2, '0'),
+      minutesStr: countdown.minutes.toString().padStart(2, '0'),
+      secondsStr: countdown.seconds.toString().padStart(2, '0'),
+      showHours: initialHasHours
+    };
+  }, [isTimerRunning, currentStep.durationMinutes, countdown.hours, countdown.minutes, countdown.seconds]);
+
+  const progressPercent = useMemo(() => {
+    if (isZeroDurationStep || isComplete) return 100;
     if (!isTimerRunning) return 0;
-    return Math.min(1, Math.max(0, countdown.exactProgress / 100));
+    return Math.min(100, Math.max(0, countdown.exactProgress));
   }, [isZeroDurationStep, isComplete, isTimerRunning, countdown.exactProgress]);
-
-  const strokeDashoffset = CIRCUMFERENCE * (1 - progressFraction);
-  const rotationDegrees = progressFraction * 360;
-
-  const displayDigits = isZeroDurationStep
-    ? 'Ready'
-    : formatDisplayDigits(currentStep.durationMinutes, countdown, isTimerRunning);
 
   const endClockString = useMemo(() => {
     if (!currentStep.endTime) return '';
@@ -63,173 +201,135 @@ export const FluidStepTimer: React.FC<FluidStepTimerProps> = ({
     });
   }, [currentStep.endTime]);
 
+  const resetKey = `${currentStep.id}-${currentStep.index}`;
+
   return (
     <div
-      className={`my-4 rounded-3xl border transition-all duration-500 px-4 py-5 flex flex-col items-center justify-center relative overflow-hidden ${
+      className={`my-3.5 rounded-3xl border transition-all duration-500 px-3.5 py-4 flex flex-col items-center justify-center relative overflow-hidden ${
         isComplete
           ? 'bg-gradient-to-b from-[#FAF5EE] to-[#F3E4D2] border-[#986A4C]/70 shadow-sm'
-          : 'bg-[#FAF5EE]/80 border-[#D1C1A8]/80'
+          : 'bg-[#FAF5EE]/85 border-[#D1C1A8]/80'
       }`}
     >
-      {/* Subtle ambient breathing glow when timer is actively running or complete */}
-      {(isTimerRunning || isComplete) && !isZeroDurationStep && (
-        <div
-          className={`pointer-events-none absolute inset-0 flex items-center justify-center`}
-          aria-hidden="true"
-        >
+      {/* Top Status Label */}
+      <div className="mb-3 flex items-center justify-center">
+        {isZeroDurationStep ? (
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-[#E7CEB5] border border-[#D1C1A8] text-[10px] font-bold uppercase tracking-wider text-[#2E1E14]">
+            <Sparkles className="w-2.5 h-2.5 text-[#986A4C]" />
+            <span>Milestone Ready</span>
+          </span>
+        ) : isComplete ? (
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-[#986A4C] text-[#FAF5EE] text-[10px] font-bold uppercase tracking-wider shadow-2xs animate-pulse">
+            <BellRing className="w-2.5 h-2.5" />
+            <span>Timer Complete</span>
+          </span>
+        ) : isTimerRunning ? (
+          <span className="inline-flex items-center space-x-1.5 text-[10px] font-bold uppercase tracking-widest text-[#986A4C]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#986A4C] animate-pulse" />
+            <span>Time Remaining</span>
+          </span>
+        ) : (
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#2E1E14]/60">
+            Step Duration
+          </span>
+        )}
+      </div>
+
+      {/* Mechanical Split-Flap Flip Timer Display */}
+      {isZeroDurationStep ? (
+        <div className="py-2 flex flex-col items-center">
+          <div className="px-7 py-4 rounded-2xl bg-[#2E1E14] text-[#FAF5EE] shadow-md relative overflow-hidden">
+            <span className="font-serif text-2xl sm:text-3xl font-extrabold tracking-wide">
+              Ready Now
+            </span>
+            <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1.5px] bg-black/30" />
+          </div>
+          <span className="mt-2 text-[11px] font-medium text-[#2E1E14]/65">
+            No timer needed
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-start justify-center gap-2 sm:gap-2.5">
+          {showHours && (
+            <>
+              <FlipCard
+                value={hoursStr}
+                label="HRS"
+                isComplete={isComplete}
+                isLarge={false}
+                resetKey={resetKey}
+              />
+              <div className="h-[74px] sm:h-[86px] flex flex-col items-center justify-center gap-2.5 px-0.5" aria-hidden="true">
+                <span className={`w-1.5 h-1.5 rounded-full ${isTimerRunning && !isComplete ? 'bg-[#986A4C] animate-pulse' : 'bg-[#2E1E14]/35'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full ${isTimerRunning && !isComplete ? 'bg-[#986A4C] animate-pulse' : 'bg-[#2E1E14]/35'}`} />
+              </div>
+            </>
+          )}
+
+          <FlipCard
+            value={minutesStr}
+            label="MIN"
+            isComplete={isComplete}
+            isLarge={!showHours}
+            resetKey={resetKey}
+          />
+
           <div
-            className={`w-48 h-48 rounded-full blur-2xl animate-timer-breathe ${
-              isComplete ? 'bg-[#986A4C]/20' : 'bg-[#E7CEB5]/55'
-            }`}
+            className={`${showHours ? 'h-[74px] sm:h-[86px]' : 'h-[84px] sm:h-[96px]'} flex flex-col items-center justify-center gap-2.5 px-0.5`}
+            aria-hidden="true"
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${isTimerRunning && !isComplete ? 'bg-[#986A4C] animate-pulse' : 'bg-[#2E1E14]/35'}`} />
+            <span className={`w-1.5 h-1.5 rounded-full ${isTimerRunning && !isComplete ? 'bg-[#986A4C] animate-pulse' : 'bg-[#2E1E14]/35'}`} />
+          </div>
+
+          <FlipCard
+            value={secondsStr}
+            label="SEC"
+            isComplete={isComplete}
+            isLarge={!showHours}
+            resetKey={resetKey}
           />
         </div>
       )}
 
-      {/* Circular Fluid Chronometer Ring */}
-      <div className="relative w-48 h-48 sm:w-52 sm:h-52 flex items-center justify-center">
-        <svg
-          className="w-full h-full -rotate-90 overflow-visible"
-          viewBox="0 0 200 200"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="levainTimerGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#986A4C" />
-              <stop offset="100%" stopColor="#2E1E14" />
-            </linearGradient>
-            <linearGradient id="levainCompleteGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#B87D56" />
-              <stop offset="100%" stopColor="#986A4C" />
-            </linearGradient>
-          </defs>
-
-          {/* Subtle artisan dial ticks */}
-          {TICK_ANGLES.map((angle) => (
-            <line
-              key={angle}
-              x1="100"
-              y1="6"
-              x2="100"
-              y2={angle % 90 === 0 ? '12' : '9.5'}
-              stroke="#AD9677"
-              strokeOpacity={angle % 90 === 0 ? '0.55' : '0.28'}
-              strokeWidth={angle % 90 === 0 ? '1.75' : '1.1'}
-              strokeLinecap="round"
-              transform={`rotate(${angle} 100 100)`}
-            />
-          ))}
-
-          {/* Background Track */}
-          <circle
-            cx="100"
-            cy="100"
-            r={RADIUS}
-            fill="none"
-            stroke="#D1C1A8"
-            strokeOpacity="0.45"
-            strokeWidth="7"
-          />
-
-          {/* Fluid Progress Arc */}
-          <circle
-            cx="100"
-            cy="100"
-            r={RADIUS}
-            fill="none"
-            stroke={isComplete ? 'url(#levainCompleteGradient)' : 'url(#levainTimerGradient)'}
-            strokeWidth="7.5"
-            strokeLinecap="round"
-            strokeDasharray={CIRCUMFERENCE}
-            strokeDashoffset={strokeDashoffset}
-            style={{
-              transition: isTimerRunning
-                ? 'stroke-dashoffset 0.95s linear, stroke 0.4s ease'
-                : 'stroke-dashoffset 0.45s cubic-bezier(0.22, 1, 0.36, 1)'
-            }}
-          />
-
-          {/* Smooth Gliding Orbital Bead */}
-          {isTimerRunning && !isZeroDurationStep && !isComplete && (
-            <g
+      {/* Slim Fluid Progress Track + End Clock Readout */}
+      {!isZeroDurationStep && (
+        <div className="w-full max-w-xs mt-3.5 space-y-1.5">
+          <div className="w-full h-1.5 rounded-full bg-[#D1C1A8]/55 overflow-hidden">
+            <div
+              className={`h-full rounded-full ${
+                isComplete
+                  ? 'bg-[#986A4C]'
+                  : 'bg-gradient-to-r from-[#986A4C] to-[#2E1E14]'
+              }`}
               style={{
-                transform: `rotate(${rotationDegrees}deg)`,
-                transformOrigin: '100px 100px',
-                transition: 'transform 0.95s linear'
+                width: `${progressPercent}%`,
+                transition: isTimerRunning ? 'width 0.95s linear' : 'width 0.4s ease'
               }}
-            >
-              <circle
-                cx="100"
-                cy={100 - RADIUS}
-                r="5.5"
-                fill="#FAF5EE"
-                stroke="#2E1E14"
-                strokeWidth="2.5"
-              />
-            </g>
-          )}
-        </svg>
-
-        {/* Center Readout */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-5 select-none">
-          {/* Status Pill */}
-          <div className="mb-1">
-            {isZeroDurationStep ? (
-              <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-[#E7CEB5] border border-[#D1C1A8] text-[10px] font-bold uppercase tracking-wider text-[#2E1E14]">
-                <Sparkles className="w-2.5 h-2.5 text-[#986A4C]" />
-                <span>Milestone</span>
-              </span>
-            ) : isComplete ? (
-              <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-[#986A4C] text-[#FAF5EE] text-[10px] font-bold uppercase tracking-wider shadow-2xs animate-pulse">
-                <BellRing className="w-2.5 h-2.5" />
-                <span>Timer Up</span>
-              </span>
-            ) : isTimerRunning ? (
-              <span className="inline-flex items-center space-x-1.5 text-[10px] font-bold uppercase tracking-widest text-[#986A4C]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#986A4C] animate-pulse" />
-                <span>Remaining</span>
-              </span>
-            ) : (
-              <span className="text-[10px] font-bold uppercase tracking-widest text-[#2E1E14]/60">
-                Duration
-              </span>
-            )}
+            />
           </div>
 
-          {/* Primary Time Digits */}
-          <div
-            className={`font-mono font-extrabold tracking-tight tabular-nums leading-none transition-colors duration-300 ${
-              isZeroDurationStep
-                ? 'font-serif text-3xl text-[#2E1E14]'
-                : displayDigits.length > 5
-                  ? 'text-3xl sm:text-[34px] text-[#2E1E14]'
-                  : 'text-4xl sm:text-[42px] text-[#2E1E14]'
-            }`}
-          >
-            {displayDigits}
-          </div>
-
-          {/* Sub-caption inside dial */}
-          <div className="mt-1.5 text-[11px] font-medium text-[#2E1E14]/65">
-            {isZeroDurationStep ? (
-              <span>No timer needed</span>
-            ) : isComplete ? (
+          <div className="flex items-center justify-between text-[11px] font-medium text-[#2E1E14]/65 px-0.5">
+            {isComplete ? (
               <span className="font-semibold text-[#986A4C]">Ready for next step</span>
             ) : isTimerRunning ? (
-              <span>
-                <span className="font-mono font-semibold text-[#2E1E14]/80">{countdown.progressPercentage}%</span>
-                {endClockString && <span> · Ends {endClockString}</span>}
-              </span>
+              <>
+                <span className="font-mono font-semibold text-[#2E1E14]/80">
+                  {countdown.progressPercentage}%
+                </span>
+                {endClockString && <span>Ends {endClockString}</span>}
+              </>
             ) : (
-              <span>Tap Start Step below</span>
+              <span className="w-full text-center">Tap Start Step below</span>
             )}
           </div>
         </div>
-      </div>
+      )}
 
       {/* Next Step Reminder Strip */}
       {nextStep && (
         <div
-          className={`mt-2 w-full max-w-xs px-3.5 py-2 rounded-2xl border text-xs flex items-center justify-between gap-2 transition-colors ${
+          className={`mt-3 w-full max-w-xs px-3.5 py-2 rounded-2xl border text-xs flex items-center justify-between gap-2 transition-colors ${
             isComplete
               ? 'bg-[#2E1E14] text-[#FAF5EE] border-[#2E1E14]'
               : 'bg-[#E7CEB5]/55 text-[#2E1E14]/85 border-[#D1C1A8]/70'
@@ -257,4 +357,3 @@ export const FluidStepTimer: React.FC<FluidStepTimerProps> = ({
     </div>
   );
 };
-
